@@ -183,6 +183,9 @@ public class DrunkTeacher : MonoBehaviour
         if (playerCamera == null || PointerOverButton())
             return;
 
+        if (temperatureManager != null && temperatureManager.IsBlanketRaised)
+            return;
+
         Ray ray = playerCamera.ScreenPointToRay(Input.mousePosition);
         RaycastHit hit;
 

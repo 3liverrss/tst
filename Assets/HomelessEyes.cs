@@ -85,6 +85,9 @@ public class HomelessEyes : MonoBehaviour
 
     bool IsPlayerLookingAtMe()
     {
+        if (temperatureManager != null && temperatureManager.IsViewBlocked)
+            return false;
+
         Vector3 toMe = transform.position - cameraPivot.position;
         toMe.y = 0f;
 

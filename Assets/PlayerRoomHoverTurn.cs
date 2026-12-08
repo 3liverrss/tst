@@ -34,6 +34,9 @@ public class PlayerRoomHoverTurn : MonoBehaviour
             return;
         }
 
+        if (temperatureManager != null && temperatureManager.IsBlanketRaised)
+            return;
+
         HandleHoverInput();
         RotateTowardsTarget();
         UpdateArrowHighlights();

@@ -9,11 +9,14 @@ public class PhoneManager : MonoBehaviour
 
     public GameObject phoneUI;
     public Slider batteryBar;
+    public Image batteryFill;
     public Button flashButton;
     public Button photoButton;
     public Button sirenButton;
+    public Image photoFlashOverlay;
+    [Min(0.01f)] public float photoFlashDuration = 0.18f;
 
-    public float batteryDrainRate = 0.01f;
+    public float batteryDrainRate = 1f / 70f;
     public float chargeRate = 0.05f;
 
     public Light flashLight;
@@ -38,6 +41,7 @@ public class PhoneManager : MonoBehaviour
     private bool phoneActive = false;
     private bool isCharging = false;
     private TemperatureManager temperatureManager;
+    private float photoFlashRemaining;
 
     void Start()
     {
@@ -75,10 +79,27 @@ public class PhoneManager : MonoBehaviour
         if (sirenTimer > 0f)
             sirenTimer -= Time.deltaTime;
 
-        HandleToggle();
+        if (temperatureManager != null && temperatureManager.IsBlanketRaised)
+        {
+            phoneActive = false;
+            phoneUI.SetActive(false);
+        }
+        else
+        {
+            HandleToggle();
+        }
+
         CheckIfLookingAtCharger();
         HandleBattery();
         UpdateButtons();
+
+        if (photoFlashOverlay != null && photoFlashRemaining > 0f)
+        {
+            photoFlashRemaining = Mathf.Max(0f, photoFlashRemaining - Time.deltaTime);
+            Color color = photoFlashOverlay.color;
+            color.a = 0.5f * photoFlashRemaining / photoFlashDuration;
+            photoFlashOverlay.color = color;
+        }
     }
 
     void HandleToggle()
@@ -140,13 +161,7 @@ public class PhoneManager : MonoBehaviour
         if (!phoneActive || battery <= 0f)
             return;
 
-        if (flashLight != null)
-        {
-            flashLight.intensity = flashIntensity;
-            CancelInvoke(nameof(ResetFlash));
-            Invoke(nameof(ResetFlash), flashDuration);
-        }
-
+        PlayFlash();
         UseBattery(flashBatteryCost);
 
         OnFlash?.Invoke();
@@ -158,6 +173,15 @@ public class PhoneManager : MonoBehaviour
             return;
 
         UseBattery(photoBatteryCost);
+        PlayFlash();
+
+        if (photoFlashOverlay != null)
+        {
+            photoFlashRemaining = photoFlashDuration;
+            Color color = photoFlashOverlay.color;
+            color.a = 0.5f;
+            photoFlashOverlay.color = color;
+        }
 
         OnPhoto?.Invoke();
     }
@@ -189,9 +213,30 @@ public class PhoneManager : MonoBehaviour
             flashLight.intensity = 0f;
     }
 
+    void PlayFlash()
+    {
+        if (flashLight != null)
+        {
+            flashLight.intensity = flashIntensity;
+            CancelInvoke(nameof(ResetFlash));
+            Invoke(nameof(ResetFlash), flashDuration);
+        }
+    }
+
     void UpdateBatteryUI()
     {
         if (batteryBar != null)
             batteryBar.value = battery;
+
+        Color color;
+        if (battery > 0.5f)
+            color = new Color(0.38f, 0.85f, 0.61f);
+        else if (battery > 0.2f)
+            color = new Color(0.96f, 0.75f, 0.31f);
+        else
+            color = new Color(0.95f, 0.38f, 0.36f);
+
+        if (batteryFill != null)
+            batteryFill.color = color;
     }
 }
