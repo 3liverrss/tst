@@ -45,6 +45,9 @@ public class DrunkTeacher : MonoBehaviour
     private float timer = 0f;
     private float waitTimer = 0f;
 
+    public bool IsReactionActive { get { return questionActive && !caught; } }
+    public float ReactionProgress { get { return Mathf.Clamp01(timer / answerTime); } }
+
     void Start()
     {
         temperatureManager = FindFirstObjectByType<TemperatureManager>();

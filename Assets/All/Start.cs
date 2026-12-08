@@ -7,9 +7,9 @@ public class Start : MonoBehaviour
 
     void Update()
     {
-        if (Input.GetKeyDown(KeyCode.Escape))
+        if (controlsPanel != null && Input.GetKeyDown(KeyCode.Escape))
         {
-            controlsPanel.SetActive(false);
+            CloseControls();
         }
     }
 
@@ -20,12 +20,20 @@ public class Start : MonoBehaviour
 
     public void QuitGame()
     {
-        Debug.Log("Вихід з гри");
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false;
+#else
         Application.Quit();
+#endif
     }
 
     public void OpenControls()
     {
         controlsPanel.SetActive(true);
+    }
+
+    public void CloseControls()
+    {
+        controlsPanel.SetActive(false);
     }
 }

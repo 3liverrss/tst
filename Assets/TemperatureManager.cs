@@ -14,8 +14,8 @@ public class TemperatureManager : MonoBehaviour
 
     public KeyCode blanketKey = KeyCode.S;
     public float delayBeforeCold = 20f;
-    public float freezeTime = 90f;
-    public float warmRate = 0.3f;
+    public float freezeTime = 45f;
+    public float warmRate = 0.1f;
     [Min(0.01f)] public float blanketRaiseTime = 0.65f;
     [Min(0.01f)] public float blanketLowerTime = 0.4f;
     public Color blanketColor = new Color(0.16f, 0.27f, 0.44f, 1f);

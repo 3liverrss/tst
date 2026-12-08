@@ -33,6 +33,9 @@ public class HomelessEyes : MonoBehaviour
     private float sleepTimer = 0f;
     private float graceTimer = 0f;
 
+    public bool IsReactionActive { get { return !resolved && !caught; } }
+    public float ReactionProgress { get { return Mathf.Clamp01(timer / reactionTime); } }
+
     void OnEnable()
     {
         PhoneManager.OnFlash += HandleFlash;
