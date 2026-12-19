@@ -7,16 +7,38 @@ public class PhoneManager : MonoBehaviour
     public static event System.Action OnPhoto;
     public static event System.Action OnSiren;
 
+    public static bool CameraViewOn { get; private set; }
+    public static bool GhostViewOn { get; private set; }
+
+    private enum ViewMode
+    {
+        Off,
+        Camera,
+        Ghost
+    }
+
     public GameObject phoneUI;
     public Slider batteryBar;
-    public Image batteryFill;
     public Button flashButton;
     public Button photoButton;
     public Button sirenButton;
-    public Image photoFlashOverlay;
-    [Min(0.01f)] public float photoFlashDuration = 0.18f;
+    public Button cameraModeButton;
+    public Button ghostModeButton;
 
-    public float batteryDrainRate = 1f / 70f;
+    public RawImage cameraImage;
+    public Camera phoneCamera;
+    public Camera mainCamera;
+    public Color ghostTint = new Color(0.6f, 0.8f, 1f, 1f);
+    public string phoneOnlyLayer = "PhoneOnly";
+    public string ghostOnlyLayer = "GhostOnly";
+    public string homelessLayer = "Homeless";
+    public GameObject[] hiddenInGhostView;
+    public int renderWidth = 512;
+    public int renderHeight = 288;
+    public float cameraDrainRate = 0.03f;
+    public float ghostDrainRate = 0.04f;
+
+    public float batteryDrainRate = 0.01f;
     public float chargeRate = 0.05f;
 
     public Light flashLight;
@@ -40,12 +62,19 @@ public class PhoneManager : MonoBehaviour
     private float sirenTimer = 0f;
     private bool phoneActive = false;
     private bool isCharging = false;
+    private int cameraMask = -1;
+    private int ghostMask = -1;
+    private Color baseImageColor = Color.white;
+    private ViewMode viewMode = ViewMode.Off;
+    private RenderTexture phoneTexture;
     private TemperatureManager temperatureManager;
-    private float photoFlashRemaining;
 
     void Start()
     {
         temperatureManager = FindFirstObjectByType<TemperatureManager>();
+
+        CameraViewOn = false;
+        GhostViewOn = false;
 
         if (flashButton != null)
             flashButton.onClick.AddListener(TriggerFlash);
@@ -56,19 +85,107 @@ public class PhoneManager : MonoBehaviour
         if (sirenButton != null)
             sirenButton.onClick.AddListener(TriggerSiren);
 
+        if (cameraModeButton != null)
+            cameraModeButton.onClick.AddListener(ToggleCameraView);
+
+        if (ghostModeButton != null)
+            ghostModeButton.onClick.AddListener(ToggleGhostView);
+
+        SetupPhoneCamera();
+
         UpdateBatteryUI();
-        phoneUI.SetActive(false);
+        SetPhoneActive(false);
 
         if (flashLight != null)
             flashLight.intensity = 0f;
+    }
+
+    void OnDestroy()
+    {
+        if (phoneTexture != null)
+            phoneTexture.Release();
+    }
+
+    int LayerBit(string layerName)
+    {
+        int layer = LayerMask.NameToLayer(layerName);
+
+        if (layer < 0)
+        {
+            Debug.LogWarning("Layer '" + layerName + "' does not exist. Add it in Tags and Layers.");
+            return 0;
+        }
+
+        return 1 << layer;
+    }
+
+    void SetupPhoneCamera()
+    {
+        if (phoneCamera != null)
+        {
+            phoneCamera.gameObject.tag = "Untagged";
+
+            AudioListener listener = phoneCamera.GetComponent<AudioListener>();
+
+            if (listener != null)
+                listener.enabled = false;
+        }
+
+        if (mainCamera == null)
+            mainCamera = Camera.main;
+
+        int phoneBit = LayerBit(phoneOnlyLayer);
+        int ghostBit = LayerBit(ghostOnlyLayer);
+        int homelessBit = LayerBit(homelessLayer);
+
+        if (mainCamera != null)
+            mainCamera.cullingMask &= ~(phoneBit | ghostBit);
+
+        cameraMask = ~ghostBit;
+        ghostMask = ~(homelessBit | phoneBit);
+
+        ApplyHomelessLayer();
+
+        if (phoneCamera != null)
+        {
+            phoneTexture = new RenderTexture(renderWidth, renderHeight, 16);
+            phoneCamera.targetTexture = phoneTexture;
+            phoneCamera.cullingMask = cameraMask;
+            phoneCamera.enabled = false;
+
+            if (cameraImage != null)
+                cameraImage.texture = phoneTexture;
+        }
+
+        if (cameraImage != null)
+        {
+            baseImageColor = cameraImage.color;
+            cameraImage.gameObject.SetActive(false);
+        }
+    }
+
+    void ApplyHomelessLayer()
+    {
+        int layer = LayerMask.NameToLayer(homelessLayer);
+
+        if (layer < 0 || hiddenInGhostView == null)
+            return;
+
+        foreach (GameObject target in hiddenInGhostView)
+        {
+            if (target == null)
+                continue;
+
+            foreach (Transform t in target.GetComponentsInChildren<Transform>(true))
+                t.gameObject.layer = layer;
+        }
     }
 
     void Update()
     {
         if (temperatureManager != null && temperatureManager.isFrozen)
         {
-            phoneActive = false;
-            phoneUI.SetActive(false);
+            SetPhoneActive(false);
 
             if (flashLight != null)
                 flashLight.intensity = 0f;
@@ -79,36 +196,64 @@ public class PhoneManager : MonoBehaviour
         if (sirenTimer > 0f)
             sirenTimer -= Time.deltaTime;
 
-        if (temperatureManager != null && temperatureManager.IsBlanketRaised)
-        {
-            phoneActive = false;
-            phoneUI.SetActive(false);
-        }
-        else
-        {
-            HandleToggle();
-        }
-
+        HandleToggle();
         CheckIfLookingAtCharger();
         HandleBattery();
         UpdateButtons();
-
-        if (photoFlashOverlay != null && photoFlashRemaining > 0f)
-        {
-            photoFlashRemaining = Mathf.Max(0f, photoFlashRemaining - Time.deltaTime);
-            Color color = photoFlashOverlay.color;
-            color.a = 0.5f * photoFlashRemaining / photoFlashDuration;
-            photoFlashOverlay.color = color;
-        }
     }
 
     void HandleToggle()
     {
         if (Input.GetKeyDown(toggleKey) && battery > 0)
+            SetPhoneActive(!phoneActive);
+    }
+
+    void SetPhoneActive(bool on)
+    {
+        phoneActive = on;
+        phoneUI.SetActive(on);
+
+        if (!on)
+            SetViewMode(ViewMode.Off);
+    }
+
+    void SetViewMode(ViewMode mode)
+    {
+        if (!phoneActive)
+            mode = ViewMode.Off;
+
+        viewMode = mode;
+
+        CameraViewOn = mode == ViewMode.Camera;
+        GhostViewOn = mode == ViewMode.Ghost;
+
+        if (phoneCamera != null)
         {
-            phoneActive = !phoneActive;
-            phoneUI.SetActive(phoneActive);
+            phoneCamera.enabled = mode != ViewMode.Off;
+            phoneCamera.cullingMask = mode == ViewMode.Ghost ? ghostMask : cameraMask;
         }
+
+        if (cameraImage != null)
+        {
+            cameraImage.gameObject.SetActive(mode != ViewMode.Off);
+            cameraImage.color = mode == ViewMode.Ghost ? ghostTint : baseImageColor;
+        }
+    }
+
+    public void ToggleCameraView()
+    {
+        if (!phoneActive || battery <= 0f)
+            return;
+
+        SetViewMode(viewMode == ViewMode.Camera ? ViewMode.Off : ViewMode.Camera);
+    }
+
+    public void ToggleGhostView()
+    {
+        if (!phoneActive || battery <= 0f)
+            return;
+
+        SetViewMode(viewMode == ViewMode.Ghost ? ViewMode.Off : ViewMode.Ghost);
     }
 
     void CheckIfLookingAtCharger()
@@ -126,6 +271,11 @@ public class PhoneManager : MonoBehaviour
         {
             if (phoneActive)
                 battery -= batteryDrainRate * Time.deltaTime;
+
+            if (viewMode == ViewMode.Camera)
+                battery -= cameraDrainRate * Time.deltaTime;
+            else if (viewMode == ViewMode.Ghost)
+                battery -= ghostDrainRate * Time.deltaTime;
         }
         else
         {
@@ -136,10 +286,7 @@ public class PhoneManager : MonoBehaviour
         UpdateBatteryUI();
 
         if (battery <= 0 && phoneActive)
-        {
-            phoneActive = false;
-            phoneUI.SetActive(false);
-        }
+            SetPhoneActive(false);
     }
 
     void UpdateButtons()
@@ -152,6 +299,12 @@ public class PhoneManager : MonoBehaviour
         if (photoButton != null)
             photoButton.interactable = hasBattery;
 
+        if (cameraModeButton != null)
+            cameraModeButton.interactable = hasBattery;
+
+        if (ghostModeButton != null)
+            ghostModeButton.interactable = hasBattery;
+
         if (sirenButton != null)
             sirenButton.interactable = hasBattery && sirenTimer <= 0f;
     }
@@ -161,7 +314,13 @@ public class PhoneManager : MonoBehaviour
         if (!phoneActive || battery <= 0f)
             return;
 
-        PlayFlash();
+        if (flashLight != null)
+        {
+            flashLight.intensity = flashIntensity;
+            CancelInvoke(nameof(ResetFlash));
+            Invoke(nameof(ResetFlash), flashDuration);
+        }
+
         UseBattery(flashBatteryCost);
 
         OnFlash?.Invoke();
@@ -173,15 +332,6 @@ public class PhoneManager : MonoBehaviour
             return;
 
         UseBattery(photoBatteryCost);
-        PlayFlash();
-
-        if (photoFlashOverlay != null)
-        {
-            photoFlashRemaining = photoFlashDuration;
-            Color color = photoFlashOverlay.color;
-            color.a = 0.5f;
-            photoFlashOverlay.color = color;
-        }
 
         OnPhoto?.Invoke();
     }
@@ -213,30 +363,9 @@ public class PhoneManager : MonoBehaviour
             flashLight.intensity = 0f;
     }
 
-    void PlayFlash()
-    {
-        if (flashLight != null)
-        {
-            flashLight.intensity = flashIntensity;
-            CancelInvoke(nameof(ResetFlash));
-            Invoke(nameof(ResetFlash), flashDuration);
-        }
-    }
-
     void UpdateBatteryUI()
     {
         if (batteryBar != null)
             batteryBar.value = battery;
-
-        Color color;
-        if (battery > 0.5f)
-            color = new Color(0.38f, 0.85f, 0.61f);
-        else if (battery > 0.2f)
-            color = new Color(0.96f, 0.75f, 0.31f);
-        else
-            color = new Color(0.95f, 0.38f, 0.36f);
-
-        if (batteryFill != null)
-            batteryFill.color = color;
     }
 }
