@@ -15,12 +15,23 @@ public class HomelessEyes : MonoBehaviour
     public Renderer[] eyeRenderers;
     public float lookAngle = 30f;
     public float reactionTime = 4f;
+    public float awayLimit = 12f;
     public bool failIfLookAwayEarly = true;
 
+    public float firstWakeMin = 8f;
+    public float firstWakeMax = 16f;
     public float sleepMin = 15f;
     public float sleepMax = 30f;
+    public float retryMin = 4f;
+    public float retryMax = 8f;
     [Range(0f, 1f)] public float wakeChance = 0.7f;
     public float successGrace = 0.75f;
+
+    public AudioSource sfxSource;
+    public AudioSource sleepSource;
+    public AudioClip wakeClip;
+    public AudioClip successClip;
+    public AudioClip caughtClip;
 
     public UnityEvent onCaught;
 
@@ -30,11 +41,25 @@ public class HomelessEyes : MonoBehaviour
     private bool resolved = true;
     private bool caught = false;
     private float timer = 0f;
+    private float awayTimer = 0f;
     private float sleepTimer = 0f;
     private float graceTimer = 0f;
 
-    public bool IsReactionActive { get { return !resolved && !caught; } }
-    public float ReactionProgress { get { return Mathf.Clamp01(timer / reactionTime); } }
+    public bool IsReactionActive
+    {
+        get { return !caught && !resolved; }
+    }
+
+    public float ReactionProgress
+    {
+        get
+        {
+            if (!IsReactionActive || reactionTime <= 0f)
+                return 0f;
+
+            return Mathf.Clamp01(1f - timer / reactionTime);
+        }
+    }
 
     void OnEnable()
     {
@@ -51,6 +76,12 @@ public class HomelessEyes : MonoBehaviour
     void Start()
     {
         temperatureManager = FindFirstObjectByType<TemperatureManager>();
+
+        if (sleepSource != null)
+            sleepSource.loop = true;
+
+        sleepTimer = Random.Range(firstWakeMin, firstWakeMax);
+
         SetEyes(EyeColorState.Black);
     }
 
@@ -62,35 +93,44 @@ public class HomelessEyes : MonoBehaviour
         if (temperatureManager != null && temperatureManager.isFrozen)
             return;
 
-        if (sleepTimer > 0f)
-            sleepTimer -= Time.deltaTime;
-
         if (graceTimer > 0f)
             graceTimer -= Time.deltaTime;
 
         bool looking = IsPlayerLookingAtMe();
 
-        if (looking && !wasLooking)
-            RollEyes();
-        else if (!looking && wasLooking)
+        if (!looking && wasLooking)
             HandleLookAway();
 
         wasLooking = looking;
 
-        if (looking && !resolved)
+        if (caught)
+            return;
+
+        if (resolved)
+        {
+            sleepTimer -= Time.deltaTime;
+
+            if (sleepTimer <= 0f)
+                TryWake();
+        }
+        else if (looking)
         {
             timer -= Time.deltaTime;
 
             if (timer <= 0f)
                 Catch("ran out of time while eyes were " + currentEyes);
         }
+        else
+        {
+            awayTimer -= Time.deltaTime;
+
+            if (awayTimer <= 0f)
+                Catch("stayed turned away too long while eyes were " + currentEyes);
+        }
     }
 
     bool IsPlayerLookingAtMe()
     {
-        if (temperatureManager != null && temperatureManager.IsViewBlocked)
-            return false;
-
         Vector3 toMe = transform.position - cameraPivot.position;
         toMe.y = 0f;
 
@@ -103,12 +143,11 @@ public class HomelessEyes : MonoBehaviour
         return Vector3.Angle(forward, toMe) < lookAngle;
     }
 
-    void RollEyes()
+    void TryWake()
     {
-        if (sleepTimer > 0f || Random.value > wakeChance)
+        if (Random.value > wakeChance)
         {
-            SetEyes(EyeColorState.Black);
-            resolved = true;
+            sleepTimer = Random.Range(retryMin, retryMax);
             return;
         }
 
@@ -118,6 +157,9 @@ public class HomelessEyes : MonoBehaviour
 
         resolved = false;
         timer = reactionTime;
+        awayTimer = awayLimit;
+
+        PlayOnce(wakeClip);
 
         Debug.Log(gameObject.name + " woke up with " + rolled + " eyes");
     }
@@ -139,6 +181,8 @@ public class HomelessEyes : MonoBehaviour
         SetEyes(EyeColorState.Black);
         sleepTimer = Random.Range(sleepMin, sleepMax);
         graceTimer = successGrace;
+
+        PlayOnce(successClip);
 
         Debug.Log(gameObject.name + " went to sleep for " + sleepTimer.ToString("F1") + "s (" + how + ")");
     }
@@ -167,9 +211,33 @@ public class HomelessEyes : MonoBehaviour
             Catch("used " + actionName + " while eyes were " + currentEyes);
     }
 
+    void PlayOnce(AudioClip clip)
+    {
+        if (sfxSource != null && clip != null)
+            sfxSource.PlayOneShot(clip);
+    }
+
+    void UpdateSleepSound(bool asleep)
+    {
+        if (sleepSource == null)
+            return;
+
+        if (asleep)
+        {
+            if (!sleepSource.isPlaying)
+                sleepSource.Play();
+        }
+        else
+        {
+            sleepSource.Stop();
+        }
+    }
+
     void SetEyes(EyeColorState state)
     {
         currentEyes = state;
+
+        UpdateSleepSound(state == EyeColorState.Black);
 
         Color c = Color.black;
 
@@ -207,7 +275,12 @@ public class HomelessEyes : MonoBehaviour
             return;
 
         caught = true;
+
+        UpdateSleepSound(false);
+        PlayOnce(caughtClip);
+
         Debug.LogWarning(gameObject.name + " caught you: " + reason);
+
         onCaught.Invoke();
     }
 }

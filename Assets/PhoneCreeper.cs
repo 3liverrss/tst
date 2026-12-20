@@ -26,17 +26,18 @@ public class PhoneCreeper : MonoBehaviour
     public string ghostLayerName = "GhostOnly";
 
     public float lookAngle = 30f;
+    public float watchedSpeedMultiplier = 1f;
+    public float travelTime = 30f;
+    public float finalStandTime = 8f;
     public float firstAppearMin = 15f;
     public float firstAppearMax = 30f;
-    public float moveIntervalMin = 6f;
-    public float moveIntervalMax = 12f;
-    public float finalStandTime = 8f;
     public float cooldownMin = 20f;
     public float cooldownMax = 45f;
-    public int sirenPushBack = 2;
+    public bool facePlayer = true;
     public float maxClickDistance = 50f;
 
-    public int wrongAlarmSteps = 1;
+    [Range(0f, 1f)] public float sirenPushBackFraction = 0.3f;
+    [Range(0f, 1f)] public float wrongAlarmAdvanceFraction = 0.2f;
     public float wrongAlarmPenalty = 3f;
     public float alarmLockoutTime = 4f;
     public bool wrongAlarmCatches = false;
@@ -48,7 +49,11 @@ public class PhoneCreeper : MonoBehaviour
     public AudioClip alarmClip;
     public AudioClip wrongAlarmClip;
     public AudioClip lockedClip;
+    public float stepInterval = 0.8f;
     public float minStepVolume = 0.2f;
+
+    public Animator animator;
+    public string movingParameter = "Moving";
 
     public UnityEvent onSolved;
     public UnityEvent onWrongAlarm;
@@ -59,11 +64,14 @@ public class PhoneCreeper : MonoBehaviour
     private State state = State.Dormant;
     private int currentSide = -1;
     private int lastSide = -1;
-    private int index = 0;
+    private float[] segmentLengths = new float[0];
+    private float totalLength = 0f;
+    private float distance = 0f;
     private float waitTimer = 0f;
-    private float moveTimer = 0f;
     private float finalTimer = 0f;
     private float lockTimer = 0f;
+    private float stepTimer = 0f;
+    private bool animatorReady = false;
     private bool caught = false;
 
     void OnEnable()
@@ -86,6 +94,7 @@ public class PhoneCreeper : MonoBehaviour
         renderers = GetComponentsInChildren<Renderer>(true);
 
         SetupLayerAndColliders();
+        SetupAnimator();
 
         if (sides == null || sides.Length == 0)
         {
@@ -122,12 +131,19 @@ public class PhoneCreeper : MonoBehaviour
 
         if (state == State.Approaching)
         {
-            if (!IsWatched())
-            {
-                moveTimer -= Time.deltaTime;
+            float multiplier = IsWatched() ? watchedSpeedMultiplier : 1f;
+            float speed = travelTime > 0f ? totalLength / travelTime : totalLength;
 
-                if (moveTimer <= 0f)
-                    Advance();
+            distance += speed * multiplier * Time.deltaTime;
+
+            if (distance >= totalLength)
+            {
+                distance = totalLength;
+                EnterFinal();
+            }
+            else
+            {
+                HandleFootsteps();
             }
         }
         else
@@ -140,6 +156,8 @@ public class PhoneCreeper : MonoBehaviour
                 return;
             }
         }
+
+        ApplyPosition();
 
         if (Input.GetMouseButtonDown(0))
             HandleClick();
@@ -159,69 +177,141 @@ public class PhoneCreeper : MonoBehaviour
 
         Transform[] path = sides[next].path;
 
-        if (path == null || path.Length == 0)
+        if (!PathIsValid(path))
         {
-            Debug.LogWarning("Side " + next + " has no path");
+            Debug.LogWarning("Side " + next + " needs a path with no empty slots");
             waitTimer = 5f;
             return;
         }
 
         currentSide = next;
         lastSide = next;
-        index = 0;
         lockTimer = 0f;
+        distance = 0f;
+        stepTimer = stepInterval;
 
-        ApplyPosition();
+        BuildPath(path);
         SetVisible(true);
 
         state = State.Approaching;
-        ResetMoveTimer();
 
-        if (path.Length == 1)
+        if (totalLength <= 0f)
             EnterFinal();
+        else
+            SetMoving(true);
+
+        ApplyPosition();
 
         PlaySfx(appearClip, 1f);
 
         Debug.Log(gameObject.name + " appeared on side " + currentSide);
     }
 
-    void Advance()
+    bool PathIsValid(Transform[] path)
+    {
+        if (path == null || path.Length == 0)
+            return false;
+
+        foreach (Transform point in path)
+        {
+            if (point == null)
+                return false;
+        }
+
+        return true;
+    }
+
+    void BuildPath(Transform[] path)
+    {
+        segmentLengths = new float[Mathf.Max(0, path.Length - 1)];
+        totalLength = 0f;
+
+        for (int i = 0; i < segmentLengths.Length; i++)
+        {
+            segmentLengths[i] = Vector3.Distance(path[i].position, path[i + 1].position);
+            totalLength += segmentLengths[i];
+        }
+    }
+
+    Vector3 PositionAt(Transform[] path, float dist)
+    {
+        float d = Mathf.Clamp(dist, 0f, totalLength);
+
+        for (int i = 0; i < segmentLengths.Length; i++)
+        {
+            if (d <= segmentLengths[i] || i == segmentLengths.Length - 1)
+            {
+                float t = segmentLengths[i] > 0f ? Mathf.Clamp01(d / segmentLengths[i]) : 1f;
+                return Vector3.Lerp(path[i].position, path[i + 1].position, t);
+            }
+
+            d -= segmentLengths[i];
+        }
+
+        return path[path.Length - 1].position;
+    }
+
+    void ApplyPosition()
     {
         Transform[] path = sides[currentSide].path;
+        Vector3 position = PositionAt(path, distance);
 
-        index = Mathf.Min(index + 1, path.Length - 1);
+        transform.position = position;
 
-        ApplyPosition();
-        PlayStep();
+        Vector3 direction;
 
-        if (index >= path.Length - 1)
-            EnterFinal();
+        if (facePlayer && cameraPivot != null)
+        {
+            direction = cameraPivot.position - position;
+        }
         else
-            ResetMoveTimer();
+        {
+            direction = PositionAt(path, Mathf.Min(distance + 0.1f, totalLength)) - position;
+
+            if (direction.sqrMagnitude < 0.0001f)
+                direction = position - PositionAt(path, Mathf.Max(distance - 0.1f, 0f));
+        }
+
+        direction.y = 0f;
+
+        if (direction.sqrMagnitude > 0.0001f)
+            transform.rotation = Quaternion.LookRotation(direction);
+    }
+
+    void HandleFootsteps()
+    {
+        stepTimer -= Time.deltaTime;
+
+        if (stepTimer <= 0f)
+        {
+            stepTimer = stepInterval;
+            PlayStep();
+        }
     }
 
     void EnterFinal()
     {
         state = State.Final;
         finalTimer = finalStandTime;
+        SetMoving(false);
     }
 
     void HandleSiren()
     {
-        if (caught || state == State.Dormant || sirenPushBack <= 0)
+        if (caught || state == State.Dormant || sirenPushBackFraction <= 0f || totalLength <= 0f)
             return;
 
-        index = Mathf.Max(0, index - sirenPushBack);
+        distance = Mathf.Max(0f, distance - totalLength * sirenPushBackFraction);
+
+        if (state == State.Final)
+        {
+            state = State.Approaching;
+            SetMoving(true);
+        }
 
         ApplyPosition();
 
-        if (index < sides[currentSide].path.Length - 1)
-        {
-            state = State.Approaching;
-            ResetMoveTimer();
-        }
-
-        Debug.Log(gameObject.name + " was pushed back to step " + index);
+        Debug.Log(gameObject.name + " was pushed back");
     }
 
     bool IsWatched()
@@ -313,6 +403,8 @@ public class PhoneCreeper : MonoBehaviour
         waitTimer = Random.Range(cooldownMin, cooldownMax);
         lockTimer = 0f;
 
+        SetMoving(false);
+
         PlaySfx(disappearClip, 1f);
         PlayAt(alarmClip, sides[alarm].alarmObject.transform.position);
 
@@ -341,12 +433,12 @@ public class PhoneCreeper : MonoBehaviour
 
         if (state == State.Approaching)
         {
-            int steps = wrongAlarmSteps;
+            distance += totalLength * wrongAlarmAdvanceFraction;
 
-            while (steps > 0 && state == State.Approaching)
+            if (distance >= totalLength)
             {
-                Advance();
-                steps--;
+                distance = totalLength;
+                EnterFinal();
             }
         }
         else
@@ -355,27 +447,12 @@ public class PhoneCreeper : MonoBehaviour
         }
     }
 
-    void ApplyPosition()
-    {
-        Transform point = sides[currentSide].path[index];
-
-        if (point != null)
-            transform.SetPositionAndRotation(point.position, point.rotation);
-    }
-
-    void ResetMoveTimer()
-    {
-        moveTimer = Random.Range(moveIntervalMin, moveIntervalMax);
-    }
-
     void PlayStep()
     {
         if (stepClip == null)
             return;
 
-        Transform[] path = sides[currentSide].path;
-
-        float t = path.Length > 1 ? (float)index / (path.Length - 1) : 1f;
+        float t = totalLength > 0f ? distance / totalLength : 1f;
         float volume = Mathf.Lerp(minStepVolume, 1f, t);
 
         PlaySfx(stepClip, volume);
@@ -396,6 +473,27 @@ public class PhoneCreeper : MonoBehaviour
     {
         if (clip != null)
             AudioSource.PlayClipAtPoint(clip, position);
+    }
+
+    void SetMoving(bool moving)
+    {
+        if (animatorReady)
+            animator.SetBool(movingParameter, moving);
+    }
+
+    void SetupAnimator()
+    {
+        if (animator == null)
+            animator = GetComponentInChildren<Animator>();
+
+        if (animator == null || animator.runtimeAnimatorController == null)
+            return;
+
+        foreach (AnimatorControllerParameter p in animator.parameters)
+        {
+            if (p.name == movingParameter && p.type == AnimatorControllerParameterType.Bool)
+                animatorReady = true;
+        }
     }
 
     void SetVisible(bool visible)

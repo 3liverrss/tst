@@ -53,6 +53,18 @@ public class PhoneManager : MonoBehaviour
     public float sirenBatteryCost = 0.05f;
     public float sirenCooldown = 10f;
 
+    public AudioSource uiSource;
+    public AudioClip openClip;
+    public AudioClip closeClip;
+    public AudioClip flashClip;
+    public AudioClip photoClip;
+    public AudioClip ghostOnClip;
+    public AudioClip ghostOffClip;
+    public AudioClip cameraModeClip;
+    public AudioClip lowBatteryClip;
+    public AudioClip batteryDeadClip;
+    public float lowBatteryLevel = 0.2f;
+
     public KeyCode toggleKey = KeyCode.Tab;
     public Transform cameraPivot;
     public Transform charger;
@@ -62,6 +74,7 @@ public class PhoneManager : MonoBehaviour
     private float sirenTimer = 0f;
     private bool phoneActive = false;
     private bool isCharging = false;
+    private bool lowBatteryPlayed = false;
     private int cameraMask = -1;
     private int ghostMask = -1;
     private Color baseImageColor = Color.white;
@@ -104,6 +117,17 @@ public class PhoneManager : MonoBehaviour
     {
         if (phoneTexture != null)
             phoneTexture.Release();
+    }
+
+    void PlayUI(AudioClip clip)
+    {
+        if (clip == null)
+            return;
+
+        AudioSource source = uiSource != null ? uiSource : sirenSource;
+
+        if (source != null)
+            source.PlayOneShot(clip);
     }
 
     int LayerBit(string layerName)
@@ -210,11 +234,16 @@ public class PhoneManager : MonoBehaviour
 
     void SetPhoneActive(bool on)
     {
+        bool changed = phoneActive != on;
+
         phoneActive = on;
         phoneUI.SetActive(on);
 
         if (!on)
             SetViewMode(ViewMode.Off);
+
+        if (changed)
+            PlayUI(on ? openClip : closeClip);
     }
 
     void SetViewMode(ViewMode mode)
@@ -246,6 +275,8 @@ public class PhoneManager : MonoBehaviour
             return;
 
         SetViewMode(viewMode == ViewMode.Camera ? ViewMode.Off : ViewMode.Camera);
+
+        PlayUI(cameraModeClip);
     }
 
     public void ToggleGhostView()
@@ -253,7 +284,11 @@ public class PhoneManager : MonoBehaviour
         if (!phoneActive || battery <= 0f)
             return;
 
-        SetViewMode(viewMode == ViewMode.Ghost ? ViewMode.Off : ViewMode.Ghost);
+        bool turningOn = viewMode != ViewMode.Ghost;
+
+        SetViewMode(turningOn ? ViewMode.Ghost : ViewMode.Off);
+
+        PlayUI(turningOn ? ghostOnClip : ghostOffClip);
     }
 
     void CheckIfLookingAtCharger()
@@ -285,8 +320,21 @@ public class PhoneManager : MonoBehaviour
         battery = Mathf.Clamp01(battery);
         UpdateBatteryUI();
 
+        if (battery <= lowBatteryLevel && battery > 0f && !lowBatteryPlayed)
+        {
+            lowBatteryPlayed = true;
+            PlayUI(lowBatteryClip);
+        }
+        else if (battery > lowBatteryLevel + 0.05f)
+        {
+            lowBatteryPlayed = false;
+        }
+
         if (battery <= 0 && phoneActive)
+        {
             SetPhoneActive(false);
+            PlayUI(batteryDeadClip);
+        }
     }
 
     void UpdateButtons()
@@ -323,6 +371,8 @@ public class PhoneManager : MonoBehaviour
 
         UseBattery(flashBatteryCost);
 
+        PlayUI(flashClip);
+
         OnFlash?.Invoke();
     }
 
@@ -332,6 +382,8 @@ public class PhoneManager : MonoBehaviour
             return;
 
         UseBattery(photoBatteryCost);
+
+        PlayUI(photoClip);
 
         OnPhoto?.Invoke();
     }
