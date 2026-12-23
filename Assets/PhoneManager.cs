@@ -18,6 +18,10 @@ public class PhoneManager : MonoBehaviour
     }
 
     public GameObject phoneUI;
+    public RectTransform phoneBody;
+    public CanvasGroup phoneBodyGroup;
+    public Image batteryFill;
+    public Image ghostModeIcon;
     public Slider batteryBar;
     public Button flashButton;
     public Button photoButton;
@@ -81,6 +85,19 @@ public class PhoneManager : MonoBehaviour
     private ViewMode viewMode = ViewMode.Off;
     private RenderTexture phoneTexture;
     private TemperatureManager temperatureManager;
+    private Vector2 phoneRestPosition;
+    private Vector2 phoneHiddenPosition;
+    private Color ghostIconRestColor;
+    private float phoneReveal;
+
+    void Awake()
+    {
+        phoneRestPosition = phoneBody.anchoredPosition;
+        phoneHiddenPosition = phoneRestPosition - Vector2.up * (phoneRestPosition.y + phoneBody.rect.height * 0.5f + 24f);
+        phoneBody.anchoredPosition = phoneHiddenPosition;
+        phoneBodyGroup.alpha = 0f;
+        ghostIconRestColor = ghostModeIcon.color;
+    }
 
     void Start()
     {
@@ -210,6 +227,7 @@ public class PhoneManager : MonoBehaviour
         if (temperatureManager != null && temperatureManager.isFrozen)
         {
             SetPhoneActive(false);
+            UpdatePhoneReveal();
 
             if (flashLight != null)
                 flashLight.intensity = 0f;
@@ -224,6 +242,7 @@ public class PhoneManager : MonoBehaviour
         CheckIfLookingAtCharger();
         HandleBattery();
         UpdateButtons();
+        UpdatePhoneReveal();
     }
 
     void HandleToggle()
@@ -237,7 +256,9 @@ public class PhoneManager : MonoBehaviour
         bool changed = phoneActive != on;
 
         phoneActive = on;
-        phoneUI.SetActive(on);
+        phoneUI.SetActive(on || phoneReveal > 0f);
+        phoneBodyGroup.interactable = on;
+        phoneBodyGroup.blocksRaycasts = on;
 
         if (!on)
             SetViewMode(ViewMode.Off);
@@ -255,6 +276,7 @@ public class PhoneManager : MonoBehaviour
 
         CameraViewOn = mode == ViewMode.Camera;
         GhostViewOn = mode == ViewMode.Ghost;
+        ghostModeIcon.color = GhostViewOn ? new Color(0.42f, 1f, 0.72f) : ghostIconRestColor;
 
         if (phoneCamera != null)
         {
@@ -419,5 +441,25 @@ public class PhoneManager : MonoBehaviour
     {
         if (batteryBar != null)
             batteryBar.value = battery;
+
+        Color color = battery > 0.5f
+            ? new Color(0.38f, 0.85f, 0.61f)
+            : battery > 0.2f ? new Color(0.96f, 0.75f, 0.31f) : new Color(0.95f, 0.38f, 0.36f);
+        float brightness = isCharging ? 0.88f + 0.12f * Mathf.Sin(Time.unscaledTime * 5f) : 1f;
+        batteryFill.color = new Color(color.r * brightness, color.g * brightness, color.b * brightness, 1f);
+    }
+
+    void UpdatePhoneReveal()
+    {
+        float target = phoneActive ? 1f : 0f;
+        if (phoneReveal == target)
+            return;
+
+        phoneReveal = Mathf.MoveTowards(phoneReveal, target, Time.unscaledDeltaTime / 0.22f);
+        float reveal = Mathf.SmoothStep(0f, 1f, phoneReveal);
+        phoneBody.anchoredPosition = Vector2.Lerp(phoneHiddenPosition, phoneRestPosition, reveal);
+        phoneBodyGroup.alpha = reveal;
+        if (phoneReveal == 0f)
+            phoneUI.SetActive(false);
     }
 }

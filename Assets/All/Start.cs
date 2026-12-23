@@ -15,6 +15,13 @@ public class Start : MonoBehaviour
 
     public void StartGame()
     {
+        NightManager.ClearSelection();
+        SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex + 1);
+    }
+
+    public void StartNight(int night)
+    {
+        NightManager.SelectNight(night);
         SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex + 1);
     }
 

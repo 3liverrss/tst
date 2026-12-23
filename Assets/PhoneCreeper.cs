@@ -51,6 +51,7 @@ public class PhoneCreeper : MonoBehaviour
     public AudioClip lockedClip;
     public float stepInterval = 0.8f;
     public float minStepVolume = 0.2f;
+    [Min(0f)] public float audibleApproachTime = 10f;
 
     public Animator animator;
     public string movingParameter = "Moving";
@@ -71,6 +72,7 @@ public class PhoneCreeper : MonoBehaviour
     private float finalTimer = 0f;
     private float lockTimer = 0f;
     private float stepTimer = 0f;
+    private bool approachAudioStarted = false;
     private bool animatorReady = false;
     private bool caught = false;
 
@@ -143,7 +145,7 @@ public class PhoneCreeper : MonoBehaviour
             }
             else
             {
-                HandleFootsteps();
+                HandleFootsteps(speed * multiplier);
             }
         }
         else
@@ -189,6 +191,7 @@ public class PhoneCreeper : MonoBehaviour
         lockTimer = 0f;
         distance = 0f;
         stepTimer = stepInterval;
+        approachAudioStarted = false;
 
         BuildPath(path);
         SetVisible(true);
@@ -201,8 +204,6 @@ public class PhoneCreeper : MonoBehaviour
             SetMoving(true);
 
         ApplyPosition();
-
-        PlaySfx(appearClip, 1f);
 
         Debug.Log(gameObject.name + " appeared on side " + currentSide);
     }
@@ -278,8 +279,18 @@ public class PhoneCreeper : MonoBehaviour
             transform.rotation = Quaternion.LookRotation(direction);
     }
 
-    void HandleFootsteps()
+    void HandleFootsteps(float speed)
     {
+        if (speed <= 0f || (totalLength - distance) / speed > audibleApproachTime)
+            return;
+
+        if (!approachAudioStarted)
+        {
+            // Delay the arrival cue as well as the repeated breathing until the warning window.
+            PlaySfx(appearClip, 1f);
+            approachAudioStarted = true;
+        }
+
         stepTimer -= Time.deltaTime;
 
         if (stepTimer <= 0f)
@@ -399,6 +410,7 @@ public class PhoneCreeper : MonoBehaviour
 
     void Solve(int alarm)
     {
+        sides[alarm].alarmObject.GetComponent<AlarmVisualFeedback>().Play();
         state = State.Dormant;
         waitTimer = Random.Range(cooldownMin, cooldownMax);
         lockTimer = 0f;

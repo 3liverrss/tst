@@ -33,11 +33,11 @@ public class NightCall : MonoBehaviour
         new string[]
         {
             "Okay, this is the bad one.",
-            "There's something in there you can't see. Open your phone and tap the ghost button. Everyone else disappears and you'll see him, but only through the phone.",
-            "He comes from the left or the right and creeps closer whenever you're not watching him.",
-            "Listen for his footsteps to tell you which side he's on. Then click the alarm on that side. Not the other one. If you click the wrong one, the alarms jam for a few seconds and he gets closer.",
-            "The siren will push him back if you're desperate, but the ghost view eats your battery, so don't leave it on.",
-            "Don't forget the other two. Keep going."
+            "Press Space to open your phone and tap the ghost button. Move your mouse to the screen edges to turn. You'll see him only through the phone.",
+            "He comes from the left or the right and keeps moving even when you're watching him.",
+            "Listen for his footsteps to tell you which side he's on. Then click the alarm on that side to drive him away. If you click the wrong one, he'll catch you immediately. Don't wait until he reaches you.",
+            "The ghost view eats your battery, so don't leave it on. Turn around and look at the charger to top it up.",
+            "Hold S to warm up under the blanket. Keep going."
         }
     };
 
